@@ -234,9 +234,9 @@ dependencies = [
 
 [[package]]
 name = "lightning-types"
-version = "0.3.5"
+version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c77c676d4a34cceb2ae3756916e446b4d17f9430a24107e099981f0f9aec77e6"
+checksum = "3e048314d982a533496633f9e386d3c2b61c0ee2b486b402f176435ab5064a29"
 dependencies = [
  "bitcoin",
 ]
