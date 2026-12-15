@@ -212,9 +212,9 @@ dependencies = [
 
 [[package]]
 name = "lightning-invoice"
-version = "0.34.1"
+version = "0.34.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d83bd798e04ab9eecc8bbef1fa17d3808859bcdc0406bd16c55d51c8834444"
+checksum = "69cb0572e2e1e7ed94b32f6532a0a5e22b6ebeb479488737917e26380247bc37"
 dependencies = [
  "bech32",
  "bitcoin",
