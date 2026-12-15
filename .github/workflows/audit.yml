@@ -35,4 +35,4 @@ jobs:
           tool: cargo-audit
 
       - name: Audit dependencies against the lockfile
-        run: cargo audit --locked
+        run: cargo audit --file Cargo.lock
