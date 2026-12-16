@@ -695,7 +695,7 @@ fn restore_store(entries: &Array) -> Result<SharedKv, JsValue> {
                                 return Err(js_err("clé KV trop longue".to_string()));
                         }
                 }
-                if !js_sys::Uint8Array::is_instance(&value_js) {
+                if !js_sys::Uint8Array::instanceof(&value_js) {
                         return Err(js_err("entrée KV invalide (octets attendus)".to_string()));
                 }
                 let bytes = Uint8Array::from(value_js).to_vec();
