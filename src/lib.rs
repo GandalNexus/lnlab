@@ -42,6 +42,19 @@ const DESCRIPTION_MAX_CHARS: usize = 120;
 const TICKS_PER_LDK_MINUTE: u32 = 60;
 const IO_FLUSH_ROUNDS: usize = 64;
 
+// Boundes d'entree host -> wasm : chaque chaine ou enregistrement fourni par
+// l'hote est verifie AVANT tout parsing LDK ou allocation massive. Un bloc
+// consensus fait au plus ~4 Mo de brut (8,4 Mo en hex) ; les tailles BOLT11 /
+// BOLT12 sont tres largement au-dessus des factures et offers reelles ; le
+// snapshot KV vient d'IndexedDB et doit rester raisonnable.
+const MAX_BLOCK_HEX_CHARS: usize = 8_400_000;
+const MAX_TX_HEX_CHARS: usize = 200_000;
+const MAX_INVOICE_CHARS: usize = 32_000;
+const MAX_OFFER_CHARS: usize = 128_000;
+const KV_MAX_ENTRIES: usize = 4_096;
+const KV_MAX_KEY_CHARS: usize = 512;
+const KV_MAX_VALUE_BYTES: usize = 1_048_576;
+
 fn default_fees() -> FeeRates {
         FeeRates { fast: 2500, normal: 1000, slow: 500 }
 }
@@ -73,6 +86,7 @@ fn seed_of(bytes: &[u8], label: &str) -> Result<[u8; 32], JsValue> {
 }
 
 fn tx_from_hex(hex: &str) -> Result<Transaction, JsValue> {
+        bound_input(hex, MAX_TX_HEX_CHARS, "transaction")?;
         let bytes = Vec::<u8>::from_hex(hex.trim())
                 .map_err(|_| JsValue::from_str("transaction hexadécimale invalide"))?;
         deserialize(&bytes).map_err(|_| JsValue::from_str("transaction non décodable"))
@@ -80,6 +94,16 @@ fn tx_from_hex(hex: &str) -> Result<Transaction, JsValue> {
 
 fn js_err(message: String) -> JsValue {
         JsValue::from_str(&message)
+}
+
+fn bound_input(value: &str, max: usize, label: &str) -> Result<(), JsValue> {
+        if value.len() > max {
+                return Err(js_err(format!(
+                        "{} trop long ({} caractères max)",
+                        label, max
+                )));
+        }
+        Ok(())
 }
 
 fn put(obj: &Object, key: &str, value: String) {
@@ -245,6 +269,7 @@ impl LnLab {
         }
 
         pub fn chain_block(&mut self, height: u32, block_hex: &str) -> Result<Array, JsValue> {
+                bound_input(block_hex, MAX_BLOCK_HEX_CHARS, "bloc")?;
                 let bytes = Vec::<u8>::from_hex(block_hex.trim())
                         .map_err(|_| js_err("bloc hexadécimal invalide".to_string()))?;
                 let block: Block = deserialize(&bytes).map_err(|_| js_err("bloc non décodable".to_string()))?;
@@ -318,6 +343,7 @@ impl LnLab {
 
         pub fn pay_invoice(&mut self, node: u8, invoice: &str, amount_msat_override: Option<u64>) -> Result<(), JsValue> {
                 let idx = pick(node)?;
+                bound_input(invoice, MAX_INVOICE_CHARS, "facture")?;
                 let inv: Bolt11Invoice =
                         Bolt11Invoice::from_str(invoice).map_err(|e| js_err(format!("facture illisible : {}", e)))?;
                 let expected = currency_of(self.network)?;
@@ -378,6 +404,7 @@ impl LnLab {
 
         pub fn pay_offer(&mut self, node: u8, offer: &str, amount_msat: Option<u64>, payer_note: Option<String>) -> Result<(), JsValue> {
                 let idx = pick(node)?;
+                bound_input(offer, MAX_OFFER_CHARS, "offer")?;
                 let offer: Offer = Offer::from_str(offer.trim())
                         .map_err(|e| js_err(format!("offer illisible : {:?}", e)))?;
                 let genesis = ChainHash::using_genesis_block(self.network);
@@ -402,6 +429,7 @@ impl LnLab {
         }
 
         pub fn decode_offer(offer: &str) -> Result<JsValue, JsValue> {
+                bound_input(offer, MAX_OFFER_CHARS, "offer")?;
                 let offer: Offer = Offer::from_str(offer.trim())
                         .map_err(|e| js_err(format!("offer illisible : {:?}", e)))?;
                 let obj = Object::new();
@@ -428,6 +456,7 @@ impl LnLab {
         }
 
         pub fn decode_invoice(invoice: &str) -> Result<JsValue, JsValue> {
+                bound_input(invoice, MAX_INVOICE_CHARS, "facture")?;
                 let inv: Bolt11Invoice =
                         Bolt11Invoice::from_str(invoice).map_err(|e| js_err(format!("facture illisible : {}", e)))?;
                 let obj = Object::new();
@@ -645,6 +674,12 @@ impl LnLab {
 }
 
 fn restore_store(entries: &Array) -> Result<SharedKv, JsValue> {
+        if entries.length() > KV_MAX_ENTRIES as u32 {
+                return Err(js_err(format!(
+                        "instantané KV trop volumineux ({} entrées max)",
+                        KV_MAX_ENTRIES
+                )));
+        }
         let kv = shared_store();
         for entry in entries.iter() {
                 let arr = Array::from(&entry);
@@ -655,7 +690,21 @@ fn restore_store(entries: &Array) -> Result<SharedKv, JsValue> {
                 if value_js.is_null() || value_js.is_undefined() {
                         continue;
                 }
+                for part in [&primary, &secondary, &key] {
+                        if part.chars().count() > KV_MAX_KEY_CHARS {
+                                return Err(js_err("clé KV trop longue".to_string()));
+                        }
+                }
+                if !js_sys::Uint8Array::instanceof(&value_js) {
+                        return Err(js_err("entrée KV invalide (octets attendus)".to_string()));
+                }
                 let bytes = Uint8Array::from(value_js).to_vec();
+                if bytes.len() > KV_MAX_VALUE_BYTES {
+                        return Err(js_err(format!(
+                                "enregistrement KV trop gros ({} octets max)",
+                                KV_MAX_VALUE_BYTES
+                        )));
+                }
                 kv.load(&primary, &secondary, &key, bytes);
         }
         Ok(kv)
